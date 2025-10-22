@@ -1,0 +1,53 @@
+# Health Tracker Backend Git Attributes
+
+# Set default behavior to automatically normalize line endings
+* text=auto
+
+# Force LF line endings for text files
+*.js text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.sql text eol=lf
+*.txt text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+
+# Force CRLF line endings for Windows batch files
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.tar.gz binary
+
+# Node.js specific
+package-lock.json text eol=lf
+yarn.lock text eol=lf
+
+# Environment files (should not be committed)
+.env* text eol=lf export-ignore
+
+# Documentation
+README.md text eol=lf
+*.md text eol=lf
+
+# Database files
+*.sql text eol=lf
+
+# Configuration files
+*.json text eol=lf
+*.js text eol=lf
+*.ts text eol=lf
+
+# Log files (should not be committed)
+*.log text eol=lf export-ignore
+
+# Temporary files (should not be committed)
+*.tmp text eol=lf export-ignore
+*.temp text eol=lf export-ignore
