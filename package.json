@@ -1,0 +1,41 @@
+{
+  "name": "healthtracker-backend",
+  "version": "1.0.0",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js",
+    "setup": "node scripts/setup.js",
+    "test": "node test/api-test.js",
+    "check-env": "node scripts/check-env.js"
+  },
+  "keywords": [
+    "health-tracker",
+    "ai-vision",
+    "pdf-processing",
+    "streaming",
+    "supabase",
+    "medical-ai"
+  ],
+  "author": "Health Tracker AI",
+  "license": "ISC",
+  "description": "Backend server for Health Tracker AI app with PDF processing, AI vision analysis, and streaming responses",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.61.0",
+    "@google/generative-ai": "^0.24.1",
+    "@supabase/supabase-js": "^2.57.4",
+    "axios": "^1.11.0",
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.1",
+    "express": "^4.18.2",
+    "multer": "^1.4.5-lts.1",
+    "openai": "^5.20.0",
+    "pdf-parse": "^1.1.1",
+    "pdf-poppler": "^0.2.1",
+    "sharp": "^0.33.0",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.10"
+  }
+}
