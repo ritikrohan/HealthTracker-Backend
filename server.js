@@ -6,6 +6,7 @@ require('dotenv').config();
 // Import routes
 const healthDocumentsRoutes = require('./routes/healthDocuments');
 const aiRoutes = require('./routes/ai');
+const fastStreamingRoutes = require('./routes/fastStreaming');
 
 // Import configuration
 const corsOptions = require('./corsOptions');
@@ -52,6 +53,7 @@ app.get('/api/status', (req, res) => {
 // API routes
 app.use('/api/health-documents', healthDocumentsRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/ai', fastStreamingRoutes);
 
 // Test endpoints
 app.get('/api/test', (req, res) => {
@@ -72,7 +74,12 @@ app.get('/api/test', (req, res) => {
       'POST /api/ai/health-chat-stream',
       'POST /api/ai/test-stream',
       'POST /api/ai/simple-chat',
-      'GET /api/ai/status'
+      'POST /api/ai/fast-chat-completion-stream',
+      'POST /api/ai/ultra-fast-chat-completion-stream',
+      'POST /api/ai/health-fast-stream',
+      'GET /api/ai/status',
+      'GET /api/ai/test',
+      'GET /api/ai/fast-test'
     ]
   });
 });
@@ -119,7 +126,12 @@ app.use('*', (req, res) => {
       'POST /api/ai/health-chat-stream',
       'POST /api/ai/test-stream',
       'POST /api/ai/simple-chat',
-      'GET /api/ai/status'
+      'POST /api/ai/fast-chat-completion-stream',
+      'POST /api/ai/ultra-fast-chat-completion-stream',
+      'POST /api/ai/health-fast-stream',
+      'GET /api/ai/status',
+      'GET /api/ai/test',
+      'GET /api/ai/fast-test'
     ]
   });
 });

@@ -273,6 +273,47 @@ class StreamingAIService {
       available: this.isAnyProviderAvailable()
     };
   }
+
+  /**
+   * Get streaming completion from any available provider
+   * @param {Array} messages - Array of message objects
+   * @param {number} temperature - Temperature for response generation
+   * @param {string} model - Model to use (optional, will use default)
+   * @returns {AsyncGenerator} Streaming response chunks
+   */
+  async* getStreamingCompletion(messages, temperature = 0.7, model = null) {
+    const provider = this.getAvailableProvider();
+    
+    if (!provider) {
+      throw new Error('No AI provider available. Please check API keys.');
+    }
+
+    let streamGenerator;
+    switch (provider) {
+      case 'openai':
+        streamGenerator = this.getOpenAIStreamingCompletion(messages, temperature, model);
+        break;
+      case 'anthropic':
+        streamGenerator = this.getAnthropicStreamingCompletion(messages, temperature, model);
+        break;
+      case 'google':
+        streamGenerator = this.getGoogleStreamingCompletion(messages, temperature, model);
+        break;
+      default:
+        throw new Error('Unsupported AI provider');
+    }
+
+    let fullContent = '';
+    for await (const chunk of streamGenerator) {
+      if (chunk.content) {
+        fullContent += chunk.content;
+      }
+      yield {
+        ...chunk,
+        fullContent: fullContent
+      };
+    }
+  }
 }
 
 module.exports = new StreamingAIService();
