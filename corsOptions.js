@@ -4,6 +4,8 @@ const allowedOrigins = [
   'http://localhost:3002',
   'http://localhost:8080',
   'http://localhost:8081',
+  'https://health-tracker-eta-ten.vercel.app',
+  'https://health-tracker-7fcp.vercel.app',
   'https://healthtracker-ai.vercel.app',
   'https://healthtracker-frontend.vercel.app',
   'https://healthtracker-backend.onrender.com',

@@ -4,6 +4,44 @@ const router = express.Router();
 const { authenticateUser } = require('../middleware/auth');
 const { supabase } = require('../config/supabase');
 const aiVisionService = require('../services/aiVisionService');
+const pdf = require('pdf-parse');
+
+// Helper function to create structured tables from AI data
+const createHealthTable = (extractedData) => {
+  const tables = [];
+  if (Object.keys(extractedData.results || {}).length > 0) {
+    tables.push({
+      name: 'Health Parameters',
+      headers: ['Parameter', 'Value', 'Unit', 'Status', 'Normal Range'],
+      rows: Object.entries(extractedData.results).map(([param, data]) => [
+        param,
+        data.value,
+        data.unit,
+        data.status,
+        extractedData.normalRanges?.[param]?.range || 'N/A'
+      ])
+    });
+  }
+  if (extractedData.flaggedValues && extractedData.flaggedValues.length > 0) {
+    tables.push({
+      name: 'Flagged Values',
+      headers: ['Parameter', 'Value', 'Status', 'Recommendation'],
+      rows: extractedData.flaggedValues.map(flagged => {
+        const parts = flagged.split(': ');
+        const param = parts[0];
+        const value = parts[1];
+        const status = parts[2];
+        return [
+          param,
+          value,
+          status,
+          'Consult healthcare provider'
+        ];
+      })
+    });
+  }
+  return tables;
+};
 
 // Configure multer for file uploads
 const upload = multer({
@@ -46,6 +84,34 @@ router.post('/upload', authenticateUser, upload.single('file'), async (req, res)
         success: false,
         error: 'Invalid file type. Only PDF and images are allowed.'
       });
+    }
+
+    // Ensure user exists in users table
+    const { data: existingUser, error: userCheckError } = await supabase
+      .from('users')
+      .select('id')
+      .eq('id', userId)
+      .single();
+
+    if (userCheckError && userCheckError.code === 'PGRST116') {
+      // User doesn't exist, create them
+      const { error: userCreateError } = await supabase
+        .from('users')
+        .insert({
+          id: userId,
+          email: req.user.email,
+          full_name: req.user.user_metadata?.full_name || req.user.email?.split('@')[0] || 'User',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        });
+
+      if (userCreateError) {
+        console.error('Failed to create user record:', userCreateError);
+        return res.status(500).json({ error: 'Failed to create user record', details: userCreateError.message });
+      }
+    } else if (userCheckError) {
+      console.error('Error checking user existence:', userCheckError);
+      return res.status(500).json({ error: 'Failed to verify user', details: userCheckError.message });
     }
 
     // Upload file to Supabase Storage
@@ -115,6 +181,195 @@ router.post('/upload', authenticateUser, upload.single('file'), async (req, res)
       success: false,
       error: error.message || 'Upload failed'
     });
+  }
+});
+
+/**
+ * @route POST /api/health-documents/upload-and-analyze
+ * @desc Upload and analyze document with AI vision in one step
+ * @access Private
+ */
+router.post('/upload-and-analyze', authenticateUser, upload.single('file'), async (req, res) => {
+  try {
+    const { user } = req;
+    const { documentType } = req.body;
+    const file = req.file;
+
+    if (!file) {
+      return res.status(400).json({ error: 'No file provided' });
+    }
+
+    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/jpg'];
+    if (!allowedTypes.includes(file.mimetype)) {
+      return res.status(400).json({ error: 'Invalid file type. Only PDF and images are allowed.' });
+    }
+
+    const maxSize = 10 * 1024 * 1024; // 10MB
+    if (file.size > maxSize) {
+      return res.status(400).json({ error: 'File too large. Maximum size is 10MB.' });
+    }
+
+    // Check if AI vision service is available
+    if (!aiVisionService.isAnyProviderAvailable()) {
+      return res.status(503).json({
+        success: false,
+        error: 'AI vision service is not available. Please check API keys.'
+      });
+    }
+
+    // Ensure user exists in users table
+    const { data: existingUser, error: userCheckError } = await supabase
+      .from('users')
+      .select('id')
+      .eq('id', user.id)
+      .single();
+
+    if (userCheckError && userCheckError.code === 'PGRST116') {
+      // User doesn't exist, create them
+      const { error: userCreateError } = await supabase
+        .from('users')
+        .insert({
+          id: user.id,
+          email: user.email,
+          full_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'User',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        });
+
+      if (userCreateError) {
+        console.error('Failed to create user record:', userCreateError);
+        return res.status(500).json({ error: 'Failed to create user record', details: userCreateError.message });
+      }
+    } else if (userCheckError) {
+      console.error('Error checking user existence:', userCheckError);
+      return res.status(500).json({ error: 'Failed to verify user', details: userCheckError.message });
+    }
+
+    // We don't store the file, just process it for analysis
+    console.log(`Processing file: ${file.originalname} (${file.mimetype}, ${file.size} bytes)`);
+
+    // Extract text from document for AI analysis
+    let textContent = null;
+
+    if (file.mimetype === 'application/pdf') {
+      // Extract text from PDF
+      const pdfData = await pdf(file.buffer);
+      textContent = pdfData.text;
+    } else {
+      // For images, we'll use a placeholder since we're focusing on text extraction
+      textContent = `Image file: ${file.originalname}. Please analyze the visual content of this image.`;
+    }
+
+    // Analyze with AI vision
+    const aiAnalysisPrompt = `You are a helpful assistant that extracts structured data from documents. Your task is to analyze the provided document and extract information in a specific JSON format.
+
+    IMPORTANT: You must return ONLY a valid JSON object. Do not include any other text or explanations.
+
+    Please extract the following information from the document:
+    - Any numerical values, measurements, or test results
+    - Dates, names, and categories mentioned
+    - Lab information (lab name, address, contact details)
+    - Patient information (name, age, gender if available)
+    - Organize this information into a structured format
+
+    Return a JSON object with this exact structure:
+    {
+      "testName": "Document name or title",
+      "testCategory": "blood_work|imaging|vital_signs|specialized|other",
+      "testDate": "YYYY-MM-DD format or today's date if not found",
+      "labInfo": {
+        "labName": "Name of the laboratory or clinic",
+        "labAddress": "Address of the laboratory",
+        "labContact": "Phone or contact information",
+        "labCode": "Lab code or reference number if available"
+      },
+      "patientInfo": {
+        "patientName": "Patient name if available",
+        "patientAge": "Patient age if available",
+        "patientGender": "Patient gender if available",
+        "patientId": "Patient ID or reference number if available"
+      },
+      "results": {
+        "parameter_name": {
+          "value": "extracted_value",
+          "unit": "unit_if_available",
+          "status": "normal|high|low|abnormal",
+          "normalRange": "range_if_available"
+        }
+      },
+      "flaggedValues": ["any values that appear abnormal"],
+      "summary": "Brief description of what you can see in the document",
+      "recommendations": ["general recommendations based on visible content"],
+      "extractedTables": [
+        {
+          "name": "Table Name",
+          "headers": ["Header 1", "Header 2"],
+          "rows": [
+            ["Row 1 Col 1", "Row 1 Col 2"],
+            ["Row 2 Col 1", "Row 2 Col 2"]
+          ]
+        }
+      ],
+      "keyFindings": ["key observations from the document"],
+      "aiAnalysis": {
+        "model": "gpt-4o",
+        "confidence": 0.95,
+        "processingTimeMs": 1200
+      }
+    }`;
+
+    const aiResult = await aiVisionService.analyzeTextWithAI(textContent, file.originalname, aiAnalysisPrompt);
+    const healthTables = createHealthTable(aiResult);
+
+    // No document to update since we're not storing files
+
+    // Save health report (no document storage)
+    const { data: reportData, error: reportError } = await supabase
+      .from('health_reports')
+      .insert({
+        user_id: user.id,
+        document_id: null, // No document stored
+        test_name: aiResult.testName,
+        test_category: aiResult.testCategory,
+        test_date: aiResult.testDate,
+        results: aiResult.results,
+        ai_summary: aiResult.summary,
+        normal_ranges: aiResult.normalRanges,
+        flagged_values: aiResult.flaggedValues,
+        recommendations: aiResult.recommendations,
+        ai_analysis: aiResult.aiAnalysis,
+        health_tables: healthTables,
+        processing_method: 'AI Text Analysis',
+        // Lab information
+        lab_name: aiResult.labInfo?.labName || null,
+        lab_address: aiResult.labInfo?.labAddress || null,
+        lab_contact: aiResult.labInfo?.labContact || null,
+        lab_code: aiResult.labInfo?.labCode || null,
+        // Patient information
+        patient_name: aiResult.patientInfo?.patientName || null,
+        patient_age: aiResult.patientInfo?.patientAge || null,
+        patient_gender: aiResult.patientInfo?.patientGender || null,
+        patient_id: aiResult.patientInfo?.patientId || null
+      })
+      .select()
+      .single();
+
+    if (reportError) {
+      console.error('Supabase health report insert error:', reportError);
+      return res.status(500).json({ error: 'Failed to save health report', details: reportError.message });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Document analyzed successfully with AI text extraction',
+      reportId: reportData.id,
+      aiResult: aiResult,
+      healthTables: healthTables
+    });
+
+  } catch (error) {
+    console.error('Upload and analyze error:', error);
+    res.status(500).json({ error: 'Internal server error', details: error.message });
   }
 });
 
@@ -192,11 +447,13 @@ router.post('/analyze', authenticateUser, async (req, res) => {
     const aiResults = await aiVisionService.analyzeImageWithAI(
       base64Image,
       mimeType,
-      document.file_name
+      document.file_name,
+      null, // prompt
+      null  // textContent
     );
 
     // Create health tables from AI results
-    const healthTables = createHealthTables(aiResults);
+    const healthTables = createHealthTable(aiResults);
 
     // Save analysis results to database
     const { data: reportData, error: reportError } = await supabase
@@ -262,18 +519,30 @@ router.get('/', authenticateUser, async (req, res) => {
     const userId = req.user.id;
     const { limit = 20, offset = 0 } = req.query;
 
-    const { data: documents, error } = await supabase
-      .from('health_documents')
+    // Get health reports instead of documents since we're not storing files anymore
+    const { data: reports, error } = await supabase
+      .from('health_reports')
       .select(`
-        *,
-        health_reports (
-          id,
-          test_name,
-          test_category,
-          test_date,
-          ai_summary,
-          created_at
-        )
+        id,
+        test_name,
+        test_category,
+        test_date,
+        results,
+        ai_summary,
+        flagged_values,
+        recommendations,
+        ai_analysis,
+        health_tables,
+        processing_method,
+        lab_name,
+        lab_address,
+        lab_contact,
+        lab_code,
+        patient_name,
+        patient_age,
+        patient_gender,
+        patient_id,
+        created_at
       `)
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
@@ -283,13 +552,13 @@ router.get('/', authenticateUser, async (req, res) => {
       console.error('Database error:', error);
       return res.status(500).json({
         success: false,
-        error: 'Failed to fetch documents'
+        error: 'Failed to fetch health reports'
       });
     }
 
     res.json({
       success: true,
-      data: documents
+      data: reports || []
     });
 
   } catch (error) {
